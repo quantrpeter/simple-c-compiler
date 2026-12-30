@@ -1,0 +1,7 @@
+target/
+*.class
+
+# compiled example binaries (rebuild with: mvn -q exec:java -Dexec.args="test.c test")
+/test
+/test2
+a.out
