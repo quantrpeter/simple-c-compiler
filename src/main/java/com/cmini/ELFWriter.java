@@ -6,14 +6,17 @@ import java.io.OutputStream;
 
 /**
  * Writes a minimal static ELF64 executable for x86-64 Linux containing a
- * single PT_LOAD segment that holds the generated machine code.
+ * single PT_LOAD segment that holds the generated machine code followed by
+ * the data segment (globals, statics, string literals).
  *
  * Layout:
  *   [0]    ELF header      (64 bytes)
  *   [64]   program header  (56 bytes)
  *   [120]  machine code
+ *   [...]  data segment
  *
  * The whole file is mapped at `base`, so file offset X lives at vaddr base+X.
+ * The segment is RWX: code executes, data is writable at run time.
  */
 public class ELFWriter {
 
@@ -21,10 +24,10 @@ public class ELFWriter {
     private static final int PH_SIZE = 56;
     private static final int CODE_OFFSET = EH_SIZE + PH_SIZE; // 120
 
-    public static void write(OutputStream out, long base, int codeEntryOffset, byte[] code)
-            throws IOException {
+    public static void write(OutputStream out, long base, int codeEntryOffset,
+                             byte[] code, byte[] data) throws IOException {
         long entry = base + CODE_OFFSET + codeEntryOffset;
-        long filesz = CODE_OFFSET + code.length;
+        long filesz = CODE_OFFSET + code.length + data.length;
 
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
 
@@ -53,7 +56,7 @@ public class ELFWriter {
 
         // ---- program header (PT_LOAD) ----
         writeU32(buf, 1);        // p_type = PT_LOAD
-        writeU32(buf, 5);        // p_flags = PF_R | PF_X
+        writeU32(buf, 7);        // p_flags = PF_R | PF_W | PF_X
         writeU64(buf, 0);        // p_offset
         writeU64(buf, base);     // p_vaddr
         writeU64(buf, base);     // p_paddr
@@ -61,8 +64,9 @@ public class ELFWriter {
         writeU64(buf, filesz);   // p_memsz
         writeU64(buf, 0x1000);   // p_align
 
-        // ---- code ----
+        // ---- code + data ----
         buf.write(code);
+        buf.write(data);
 
         buf.writeTo(out);
     }
