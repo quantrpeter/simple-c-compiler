@@ -58,6 +58,11 @@ public class Main {
         // ---- write ELF ----
         try (FileOutputStream out = new FileOutputStream(outName)) {
             ELFWriter.write(out, 0x400000L, result.entryOffset, result.code, result.data);
+        } catch (java.io.IOException e) {
+            System.err.println("cmini: cannot write output '" + outName + "': "
+                    + e.getMessage() + (Files.isDirectory(Path.of(outName))
+                    ? " (a directory of that name exists; pick another output name)" : ""));
+            System.exit(1);
         }
         try {
             Files.setPosixFilePermissions(Path.of(outName),

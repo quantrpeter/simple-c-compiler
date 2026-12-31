@@ -14,6 +14,8 @@ foo.c ──► Preprocessor ──► ANTLR lexer/parser (C.g4) ──► CodeG
 
 ```bash
 mvn compile            # regenerates the parser from C.g4 and compiles everything
+mvn package            # additionally produces the executable fat jar target/cmini.jar
+                       # (bundles the ANTLR runtime -- runnable anywhere with java -jar)
 ```
 
 Requires: JDK 17+ (built and tested on OpenJDK 25), Maven 3.8+, x86-64 Linux
@@ -22,19 +24,29 @@ Requires: JDK 17+ (built and tested on OpenJDK 25), Maven 3.8+, x86-64 Linux
 ## Compile & run a C program
 
 ```bash
-# compile test.c into an executable named "test" (output defaults to a.out)
-mvn -q exec:java -Dexec.args="test.c test"
+# build the compiler jar once
+mvn -q package
+
+# compile test.c into an executable named "hello" (output defaults to a.out).
+# Note: don't name the output "test" -- that name is the test suite directory.
+java -jar target/cmini.jar test.c hello
 
 # run it
-./test
+./hello
 ```
 
-Or with the classpath directly (faster, no Maven per run):
+Alternatives (no jar needed):
 
 ```bash
+mvn -q exec:java -Dexec.args="test.c hello"
+./hello
+```
+
+```bash
+# classpath directly (faster than Maven per run)
 mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt
-java -cp "target/classes:$(cat /tmp/cp.txt)" com.cmini.Main test.c test
-./test
+java -cp "target/classes:$(cat /tmp/cp.txt)" com.cmini.Main test.c hello
+./hello
 ```
 
 ## Test suite
@@ -53,7 +65,7 @@ classes, a larger mixed program, and `#include "..."`.
 ## Project layout
 
 ```
-pom.xml                                  Maven build (ANTLR plugin + exec plugin)
+pom.xml                                  Maven build (ANTLR + exec + shade plugins; `mvn package` -> target/cmini.jar)
 src/main/antlr4/com/cmini/C.g4           C89 grammar (lexer + parser rules)
 src/main/java/com/cmini/
     Main.java            driver: preprocess → parse → codegen → ELF
