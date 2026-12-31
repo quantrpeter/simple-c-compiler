@@ -6,3 +6,8 @@ target/
 /test2.bin
 *.bin
 a.out
+
+# shade plugin artifact and stray compiled binaries
+dependency-reduced-pom.xml
+/prog
+/test1
