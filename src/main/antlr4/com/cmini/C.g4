@@ -82,6 +82,7 @@ abstractRest: '(' paramList? ')'
 // pointer) parses as a declaration. Statement-level declarators have no
 // '(' form, so  foo();  still parses as a call statement.
 stmt        : compoundStmt
+            | rtlStmt
             | blockDecl
             | ifStmt
             | whileStmt
@@ -95,6 +96,17 @@ stmt        : compoundStmt
             | labelDef
             | exprStmt
             ;
+
+// ---- embedded RTL statement (cmini-HLS) ----------------------------
+rtlStmt     : '__rtl' rtlTiming? RTL_BODY
+              ':' rtlOperandList?
+              ':' rtlOperandList? ';' ;
+rtlTiming   : 'combinational'
+            | 'latency' '(' INT_CONST ')'
+            | 'handshake'
+            ;
+rtlOperandList : rtlOperand (',' rtlOperand)* ;
+rtlOperand  : STRING '(' expression ')' ;
 
 compoundStmt: '{' blockItem* '}' ;
 blockItem   : blockDecl | stmt ;
@@ -179,6 +191,9 @@ CHAR_CONST  : '\'' ( '\\' . | ~['\\] ) '\'' ;
 STRING      : '"' ( '\\' . | ~['"\\] )* '"' ;
 
 ID          : [a-zA-Z_] [a-zA-Z_0-9]* ;
+
+// Raw Verilog body extracted by Main.wrapRtlBlocks before lexing
+RTL_BODY    : '@@RTL_BEGIN@@' .*? '@@RTL_END@@' ;
 
 // Never matches real input; exists so the driver can retag ID tokens that
 // are uses of typedef names (see note at the top of this file).

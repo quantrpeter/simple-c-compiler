@@ -1,0 +1,91 @@
+\begin{thebibliography}{10}
+
+\bibitem{ansi1989c89}
+American National Standards Institute (ANSI).
+\newblock {\em American National Standard for Information Systems --- Programming Language --- {C}}, 1989.
+
+\bibitem{bachrach2012chisel}
+Jonathan Bachrach, Huy Vo, Brian Richards, Yunsup Lee, Andrew Waterman, Rimas Avi\v{z}ienis, John Wawrzynek, and Krste Asanovi\'{c}.
+\newblock Chisel: Constructing hardware in a {Scala} embedded language.
+\newblock In {\em Proceedings of the 49th Annual Design Automation Conference (DAC)}, pages 1212--1221. ACM, 2012.
+
+\bibitem{canis2011legup}
+Andrew Canis, Jongsok Choi, Mark Aldham, Victor Zhang, Ahmed Kammoona, Jason~H. Anderson, Stephen Brown, and Tomasz Czajkowski.
+\newblock {LegUp}: High-level synthesis for {FPGA}-based processor/accelerator systems.
+\newblock In {\em Proceedings of the 19th ACM/SIGDA International Symposium on Field Programmable Gate Arrays (FPGA)}, pages 33--36. ACM, 2011.
+
+\bibitem{cong2011hls}
+Jason Cong, Bin Liu, Stephen Neuendorffer, Juanjo Noguera, Kees Vissers, and Zhiru Zhang.
+\newblock High-level synthesis for {FPGAs}: From prototyping to deployment.
+\newblock {\em IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems}, 30(4):473--491, 2011.
+
+\bibitem{cong2006sdc}
+Jason Cong and Zhiru Zhang.
+\newblock An efficient and versatile scheduling algorithm based on {SDC} formulation.
+\newblock In {\em Proceedings of the 43rd Annual Design Automation Conference (DAC)}, pages 433--438. ACM, 2006.
+
+\bibitem{coussy2008hls}
+Philippe Coussy and Adam Morawiec, editors.
+\newblock {\em High-Level Synthesis: From Algorithm to Digital Circuit}.
+\newblock Springer, 2008.
+
+\bibitem{cytron1991ssa}
+Ron Cytron, Jeanne Ferrante, Barry~K. Rosen, Mark~N. Wegman, and F.~Kenneth Zadeck.
+\newblock Efficiently computing static single assignment form and the control dependence graph.
+\newblock {\em ACM Transactions on Programming Languages and Systems (TOPLAS)}, 13(4):451--490, 1991.
+
+\bibitem{eldridge2021circt}
+Schuyler Eldridge, Adam Izraelevitz, Chris Lattner, Andrew Lenharth, Pradeep Majumdar, and Mike Urbach.
+\newblock {MLIR} as hardware compiler infrastructure.
+\newblock In {\em Workshop on Open-Source EDA Technology (WOSET)}, 2021.
+
+\bibitem{gccinlineasm}
+Free Software Foundation.
+\newblock {\em Using the {GNU} Compiler Collection ({GCC}): Extended {Asm} --- Assembler Instructions with {C} Expression Operands}, 2024.
+\newblock Section 6.47.2.
+
+\bibitem{ieee2001verilog}
+IEEE.
+\newblock {\em {IEEE} Standard Verilog Hardware Description Language}, 2001.
+
+\bibitem{koeplinger2018spatial}
+David Koeplinger, Matthew Feldman, Raghu Prabhakar, Yaqi Zhang, Stefan Hadjis, Ruben Fiszel, Tian Zhao, Luigi Nardi, Ardavan Pedram, Christos Kozyrakis, and Kunle Olukotun.
+\newblock Spatial: A language and compiler for application accelerators.
+\newblock In {\em Proceedings of the 39th ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)}, pages 296--311. ACM, 2018.
+
+\bibitem{kurdahi1987real}
+Fadi~J. Kurdahi and Alice~C. Parker.
+\newblock {REAL}: A program for register allocation.
+\newblock {\em Proceedings of the 24th ACM/IEEE Design Automation Conference (DAC)}, pages 210--215, 1987.
+
+\bibitem{nane2016survey}
+Razvan Nane, Vlad-Mihai Sima, Christian Pilato, Jongsok Choi, Blair Fort, Andrew Canis, Yu~Ting Chen, Hsuan Hsiao, Stephen Brown, Fabrizio Ferrandi, Jason Anderson, and Koen Bertels.
+\newblock A survey and evaluation of {FPGA} high-level synthesis tools.
+\newblock {\em IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems}, 35(10):1591--1604, 2016.
+
+\bibitem{nigam2020dahlia}
+Rachit Nigam, Sachille Atapattu, Samuel Thomas, Zhijing Li, Theodore Bauer, Yuwei Ye, Apurva Koti, Adrian Sampson, and Zhiru Zhang.
+\newblock Predictable accelerator design with time-sensitive affine types.
+\newblock {\em Proceedings of the 41st ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)}, pages 393--407, 2020.
+
+\bibitem{nigam2021calyx}
+Rachit Nigam, Samuel Thomas, Zhijing Li, and Adrian Sampson.
+\newblock A compiler infrastructure for accelerator generators.
+\newblock In {\em Proceedings of the 26th ACM International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS)}, pages 804--817. ACM, 2021.
+
+\bibitem{nikhil2004bluespec}
+Rishiyur Nikhil.
+\newblock {Bluespec System Verilog}: Efficient, correct {RTL} from high level specifications.
+\newblock In {\em Proceedings of the Second ACM and IEEE International Conference on Formal Methods and Models for Co-Design (MEMOCODE)}, pages 69--70. IEEE, 2004.
+
+\bibitem{parr2013antlr4}
+Terence Parr.
+\newblock {\em The Definitive {ANTLR 4} Reference}.
+\newblock Pragmatic Bookshelf, 2013.
+
+\bibitem{pilato2013bambu}
+Christian Pilato and Fabrizio Ferrandi.
+\newblock {Bambu}: A modular framework for the high level synthesis of memory-intensive applications.
+\newblock In {\em 2013 23rd International Conference on Field Programmable Logic and Applications (FPL)}, pages 1--4. IEEE, 2013.
+
+\end{thebibliography}

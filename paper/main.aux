@@ -1,0 +1,108 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{cong2011hls,nane2016survey}
+\citation{canis2011legup}
+\citation{pilato2013bambu}
+\citation{gccinlineasm}
+\citation{ansi1989c89}
+\citation{parr2013antlr4}
+\citation{ieee2001verilog}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{1}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{1}{Introduction}{section.1}{}}
+\citation{cong2006sdc}
+\citation{gccinlineasm}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Baseline Architecture: The \texttt  {cmini} C89 Compiler}{2}{section.2}\protected@file@percent }
+\newlabel{sec:baseline}{{2}{2}{Baseline Architecture: The \texttt {cmini} C89 Compiler}{section.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Component-level mapping from \texttt  {cmini} (x86-64) to \texttt  {cmini-HLS} (Verilog-2001).}}{2}{table.caption.2}\protected@file@percent }
+\providecommand*\caption@xref[2]{\@setref\relax\@undefined{#1}}
+\newlabel{tab:mapping}{{1}{2}{Component-level mapping from \texttt {cmini} (x86-64) to \texttt {cmini-HLS} (Verilog-2001)}{table.caption.2}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Language Design: First-Class Embedded RTL in C89}{2}{section.3}\protected@file@percent }
+\newlabel{sec:lang}{{3}{2}{Language Design: First-Class Embedded RTL in C89}{section.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Grammar Extensions to \texttt  {C.g4}}{3}{subsection.3.1}\protected@file@percent }
+\newlabel{subsec:grammar}{{3.1}{3}{Grammar Extensions to \texttt {C.g4}}{subsection.3.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Lexical Isolation via ANTLR4 Lexer Modes}{3}{subsection.3.2}\protected@file@percent }
+\newlabel{subsec:lexer}{{3.2}{3}{Lexical Isolation via ANTLR4 Lexer Modes}{subsection.3.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}C89-to-RTL Bit-Width Type Mapping}{3}{subsection.3.3}\protected@file@percent }
+\newlabel{subsec:typemap}{{3.3}{3}{C89-to-RTL Bit-Width Type Mapping}{subsection.3.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Timing Contracts and Programming Examples}{3}{subsection.3.4}\protected@file@percent }
+\newlabel{subsec:examples}{{3.4}{3}{Timing Contracts and Programming Examples}{subsection.3.4}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.1}Combinational (\texttt  {combinational}, $\delta = 0$)}{3}{subsubsection.3.4.1}\protected@file@percent }
+\newlabel{lst:comb}{{1}{3}{Combinational embedded RTL inside a C89 function}{lstlisting.1}{}}
+\@writefile{lol}{\contentsline {lstlisting}{\numberline {1}{\ignorespaces Combinational embedded RTL inside a C89 function.}}{3}{lstlisting.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.2}Fixed-Latency Sequential (\texttt  {latency(L)}, $\delta = L \ge 1$)}{3}{subsubsection.3.4.2}\protected@file@percent }
+\citation{cytron1991ssa}
+\citation{coussy2008hls}
+\newlabel{lst:fixed}{{2}{4}{Fixed-latency (2-cycle) pipelined MAC in C89}{lstlisting.2}{}}
+\@writefile{lol}{\contentsline {lstlisting}{\numberline {2}{\ignorespaces Fixed-latency (2-cycle) pipelined MAC in C89.}}{4}{lstlisting.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.3}Variable-Latency Handshake (\texttt  {handshake}, $\delta \in [1, \infty )$)}{4}{subsubsection.3.4.3}\protected@file@percent }
+\newlabel{lst:handshake}{{3}{4}{Variable-latency handshake RTL for iterative division}{lstlisting.3}{}}
+\@writefile{lol}{\contentsline {lstlisting}{\numberline {3}{\ignorespaces Variable-latency handshake RTL for iterative division.}}{4}{lstlisting.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}HLS Compiler Architecture and Transformation Pipeline}{4}{section.4}\protected@file@percent }
+\newlabel{sec:arch}{{4}{4}{HLS Compiler Architecture and Transformation Pipeline}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Preprocessor and Frontend Extensions}{4}{subsection.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}SSA/CDFG Intermediate Representation}{4}{subsection.4.2}\protected@file@percent }
+\citation{cong2006sdc}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces End-to-end architecture of \texttt  {cmini-HLS}, showing extended \texttt  {cmini} frontend stages, the new SSA/CDFG-to-Verilog HLS backend, and the dual-target co-simulation loop.}}{5}{figure.caption.4}\protected@file@percent }
+\newlabel{fig:pipeline}{{1}{5}{End-to-end architecture of \texttt {cmini-HLS}, showing extended \texttt {cmini} frontend stages, the new SSA/CDFG-to-Verilog HLS backend, and the dual-target co-simulation loop}{figure.caption.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Memory Architecture for C89 Aggregates and Pointers}{5}{subsection.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5}Scheduling, Binding, and Embedded RTL Integration}{5}{section.5}\protected@file@percent }
+\newlabel{sec:sched}{{5}{5}{Scheduling, Binding, and Embedded RTL Integration}{section.5}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}SDC Scheduling with Embedded RTL Contracts}{5}{subsection.5.1}\protected@file@percent }
+\newlabel{subsec:sdc}{{5.1}{5}{SDC Scheduling with Embedded RTL Contracts}{subsection.5.1}{}}
+\newlabel{eq:dep}{{2}{5}{SDC Scheduling with Embedded RTL Contracts}{equation.2}{}}
+\newlabel{eq:nonneg}{{3}{5}{SDC Scheduling with Embedded RTL Contracts}{equation.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{Combinational Chaining.}{5}{section*.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Fixed-Latency RTL.}{5}{section*.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Variable-Latency Handshake Decomposition.}{5}{section*.7}\protected@file@percent }
+\citation{kurdahi1987real}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Synthesized FSM topology for a basic block split around a variable-latency \texttt  {\_\_rtl handshake} node.}}{6}{figure.caption.8}\protected@file@percent }
+\newlabel{fig:fsm}{{2}{6}{Synthesized FSM topology for a basic block split around a variable-latency \texttt {\_\_rtl handshake} node}{figure.caption.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Resource Allocation and Register Binding}{6}{subsection.5.2}\protected@file@percent }
+\newlabel{subsec:binding}{{5.2}{6}{Resource Allocation and Register Binding}{subsection.5.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}FSM+D Generation and Verilog-2001 Emission}{6}{subsection.5.3}\protected@file@percent }
+\newlabel{subsec:verilog}{{5.3}{6}{FSM+D Generation and Verilog-2001 Emission}{subsection.5.3}{}}
+\newlabel{lst:verilog_out}{{4}{6}{Synthesized Verilog-2001 output for \texttt {bitrev\_xor} (Listing~\ref {lst:comb}) showing submodule encapsulation and width-matched port binding}{lstlisting.4}{}}
+\@writefile{lol}{\contentsline {lstlisting}{\numberline {4}{\ignorespaces Synthesized Verilog-2001 output for \texttt  {bitrev\_xor} (Listing~\ref {lst:comb}) showing submodule encapsulation and width-matched port binding.}}{6}{lstlisting.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {6}Verification, Safety, and Limitations}{6}{section.6}\protected@file@percent }
+\newlabel{sec:verify}{{6}{6}{Verification, Safety, and Limitations}{section.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.1}Static C/RTL Boundary Checking}{6}{subsection.6.1}\protected@file@percent }
+\citation{cong2011hls}
+\citation{canis2011legup}
+\citation{pilato2013bambu}
+\citation{eldridge2021circt}
+\citation{nigam2021calyx}
+\citation{bachrach2012chisel}
+\citation{nikhil2004bluespec}
+\citation{koeplinger2018spatial}
+\citation{nigam2020dahlia}
+\bibstyle{plain}
+\bibdata{references}
+\bibcite{ansi1989c89}{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.2}Dual-Target Co-Simulation Workflow}{7}{subsection.6.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3}Synthesizable C89 Subset and Limitations}{7}{subsection.6.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {7}Related Work}{7}{section.7}\protected@file@percent }
+\newlabel{sec:related}{{7}{7}{Related Work}{section.7}{}}
+\@writefile{toc}{\contentsline {paragraph}{C/C++ High-Level Synthesis.}{7}{section*.9}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Hardware IRs and Construction Languages.}{7}{section*.10}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {8}Conclusion and Future Work}{7}{section.8}\protected@file@percent }
+\newlabel{sec:conclusion}{{8}{7}{Conclusion and Future Work}{section.8}{}}
+\bibcite{bachrach2012chisel}{2}
+\bibcite{canis2011legup}{3}
+\bibcite{cong2011hls}{4}
+\bibcite{cong2006sdc}{5}
+\bibcite{coussy2008hls}{6}
+\bibcite{cytron1991ssa}{7}
+\bibcite{eldridge2021circt}{8}
+\bibcite{gccinlineasm}{9}
+\bibcite{ieee2001verilog}{10}
+\bibcite{koeplinger2018spatial}{11}
+\bibcite{kurdahi1987real}{12}
+\bibcite{nane2016survey}{13}
+\bibcite{nigam2020dahlia}{14}
+\bibcite{nigam2021calyx}{15}
+\bibcite{nikhil2004bluespec}{16}
+\bibcite{parr2013antlr4}{17}
+\bibcite{pilato2013bambu}{18}
+\gdef \@abspage@last{8}

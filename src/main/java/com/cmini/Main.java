@@ -24,15 +24,37 @@ import java.nio.file.attribute.PosixFilePermissions;
 public class Main {
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 1) {
-            System.err.println("usage: cmini <input.c> [output]");
+        boolean hlsMode = false;
+        boolean icesugar = false;
+        String topFunc = null;
+        java.util.List<String> pos = new java.util.ArrayList<>();
+
+        for (int i = 0; i < args.length; i++) {
+            String a = args[i];
+            if ("--hls".equals(a)) {
+                hlsMode = true;
+            } else if ("--icesugar".equals(a)) {
+                hlsMode = true;
+                icesugar = true;
+            } else if ("--top".equals(a) && i + 1 < args.length) {
+                topFunc = args[++i];
+            } else {
+                pos.add(a);
+            }
+        }
+
+        if (pos.isEmpty()) {
+            System.err.println("usage: cmini [--hls [--icesugar] [--top <func>]] <input.c> [output]");
             System.exit(2);
         }
-        Path input = Path.of(args[0]);
-        String outName = (args.length >= 2) ? args[1] : "a.out";
+        Path input = Path.of(pos.get(0));
+        String outName = (pos.size() >= 2) ? pos.get(1) : (hlsMode ? "out.v" : "a.out");
 
         // ---- preprocess (macros, conditionals, #include "...") ----
-        String src = Preprocessor.process(input);
+        String src = Preprocessor.process(input, hlsMode);
+
+        // ---- isolate embedded __rtl { ... } bodies before C89 lexing ----
+        src = wrapRtlBlocks(src);
 
         // ---- lex & parse ----
         CLexer lexer = new CLexer(CharStreams.fromString(src));
@@ -51,7 +73,25 @@ public class Main {
 
         CParser.ProgramContext tree = parser.program();
 
-        // ---- code generation ----
+        // ---- HLS Verilog backend ----
+        if (hlsMode) {
+            HlsGenerator hls = new HlsGenerator();
+            HlsGenerator.HlsResult res = hls.generate(tree, topFunc, icesugar);
+            Path outPath = Path.of(outName);
+            Files.writeString(outPath, res.verilog);
+            System.out.println("synthesized " + input + " -> " + outPath
+                    + " (top module: " + res.topModule + ")");
+            if (res.lpf != null) {
+                String lpfName = outName.endsWith(".v")
+                        ? outName.substring(0, outName.length() - 2) + ".lpf"
+                        : outName + ".lpf";
+                Files.writeString(Path.of(lpfName), res.lpf);
+                System.out.println("wrote iCESugar-Pro constraints -> " + lpfName);
+            }
+            return;
+        }
+
+        // ---- x86-64 code generation ----
         CodeGenerator gen = new CodeGenerator();
         CodeGenerator.Result result = gen.generate(tree);
 
@@ -166,6 +206,86 @@ public class Main {
             }
         }
         return null;
+    }
+
+    /**
+     * Pre-lexer isolation of embedded __rtl { ... } blocks.
+     *
+     * Wraps the balanced-brace Verilog body following `__rtl [timing]` in
+     * @@RTL_BEGIN@@ ... @@RTL_END@@ so ANTLR lexes it as a single RTL_BODY
+     * token without colliding with C89 tokens (e.g. `<=`, `8'hFF`, `@(posedge clk)`).
+     * Newlines inside the block are preserved verbatim so line numbers remain exact.
+     */
+    private static String wrapRtlBlocks(String src) {
+        if (!src.contains("__rtl")) return src;
+        StringBuilder out = new StringBuilder(src.length() + 64);
+        int i = 0, n = src.length();
+        while (i < n) {
+            char c = src.charAt(i);
+            // Skip C string literals
+            if (c == '"') {
+                int j = i + 1;
+                while (j < n) {
+                    if (src.charAt(j) == '\\') j += 2;
+                    else if (src.charAt(j) == '"') { j++; break; }
+                    else j++;
+                }
+                out.append(src, i, j);
+                i = j;
+                continue;
+            }
+            // Detect keyword __rtl at identifier boundary
+            if (src.startsWith("__rtl", i)
+                    && (i == 0 || !isIdentChar(src.charAt(i - 1)))
+                    && (i + 5 >= n || !isIdentChar(src.charAt(i + 5)))) {
+                // Find the opening '{' of the RTL body (after optional combinational/latency(N)/handshake)
+                int k = i + 5;
+                while (k < n && src.charAt(k) != '{' && src.charAt(k) != ';') k++;
+                if (k < n && src.charAt(k) == '{') {
+                    out.append(src, i, k);
+                    int close = findMatchingBrace(src, k);
+                    out.append("@@RTL_BEGIN@@");
+                    out.append(src, k, close + 1);
+                    out.append("@@RTL_END@@");
+                    i = close + 1;
+                    continue;
+                }
+            }
+            out.append(c);
+            i++;
+        }
+        return out.toString();
+    }
+
+    private static int findMatchingBrace(String s, int openIdx) {
+        int depth = 0, n = s.length();
+        for (int i = openIdx; i < n; i++) {
+            char c = s.charAt(i);
+            if (c == '"') {
+                i++;
+                while (i < n) {
+                    if (s.charAt(i) == '\\') i += 2;
+                    else if (s.charAt(i) == '"') break;
+                    else i++;
+                }
+            } else if (c == '/' && i + 1 < n && s.charAt(i + 1) == '/') {
+                while (i < n && s.charAt(i) != '\n') i++;
+            } else if (c == '/' && i + 1 < n && s.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 < n && !(s.charAt(i) == '*' && s.charAt(i + 1) == '/')) i++;
+                i++;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        throw new RuntimeException("unterminated __rtl { ... } block");
+    }
+
+    private static boolean isIdentChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
     }
 
     private static String prevText(java.util.List<Token> tokens, int from) {

@@ -44,7 +44,15 @@ public class Preprocessor {
     private final Map<String, Macro> macros = new HashMap<>();
 
     public static String process(Path file) throws IOException {
-        return new Preprocessor().run(file, 0);
+        return process(file, false);
+    }
+
+    public static String process(Path file, boolean hlsMode) throws IOException {
+        Preprocessor pp = new Preprocessor();
+        if (hlsMode) {
+            pp.macros.put("__HLS__", new Macro("__HLS__", null, "1"));
+        }
+        return pp.run(file, 0);
     }
 
     private String run(Path file, int depth) throws IOException {
@@ -192,15 +200,21 @@ public class Preprocessor {
                 }
                 out.append(line, i, j);
                 i = j;
-            } else if (c == '\'') {                  // ... and char literals
+            } else if (c == '\'' && (i == 0 || !Character.isDigit(line.charAt(i - 1)))) {
+                // C char literal (skip Verilog sized literals like 8'hFF, 1'b0)
                 int j = i + 1;
-                while (j < line.length()) {
+                while (j < line.length() && line.charAt(j) != '\n') {
                     if (line.charAt(j) == '\\') j += 2;
                     else if (line.charAt(j) == '\'') { j++; break; }
                     else j++;
                 }
-                out.append(line, i, j);
-                i = j;
+                if (j <= line.length() && j > i + 1 && line.charAt(j - 1) == '\'') {
+                    out.append(line, i, j);
+                    i = j;
+                } else {
+                    out.append(c);
+                    i++;
+                }
             } else if (isIdStart(c)) {
                 int j = i;
                 while (j < line.length() && isIdPart(line.charAt(j))) j++;
@@ -441,14 +455,19 @@ public class Preprocessor {
                     else j++;
                 }
                 out.append(text, i, j); i = j;
-            } else if (c == '\'') {
+            } else if (c == '\'' && (i == 0 || !Character.isDigit(text.charAt(i - 1)))) {
+                // C char literal (do not consume Verilog sized literals like 8'hFF)
                 int j = i + 1;
-                while (j < n) {
+                while (j < n && text.charAt(j) != '\n') {
                     if (text.charAt(j) == '\\') j += 2;
                     else if (text.charAt(j) == '\'') { j++; break; }
                     else j++;
                 }
-                out.append(text, i, j); i = j;
+                if (j <= n && j > i + 1 && text.charAt(j - 1) == '\'') {
+                    out.append(text, i, j); i = j;
+                } else {
+                    out.append(c); i++;
+                }
             } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '/') {
                 while (i < n && text.charAt(i) != '\n') i++;
             } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '*') {

@@ -1,0 +1,543 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.75in,columnsep=0.25in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage[hidelinks]{hyperref}
+
+% ---- Code listing styles ----
+\definecolor{codebg}{RGB}{248,249,250}
+\definecolor{codeframe}{RGB}{210,215,220}
+\definecolor{kwcolor}{RGB}{0,70,150}
+\definecolor{rtlkw}{RGB}{150,30,80}
+\definecolor{cmtcolor}{RGB}{90,120,90}
+\definecolor{strcolor}{RGB}{160,60,20}
+
+\lstdefinelanguage{CHLS}{
+  language=C,
+  morekeywords={__rtl,__rtl_module,combinational,latency,handshake,reentrant},
+  keywordstyle=[2]\color{rtlkw}\bfseries,
+  keywords=[2]{__rtl,__rtl_module,combinational,latency,handshake,reentrant},
+}
+
+\lstdefinelanguage{VerilogMini}{
+  morekeywords={module,endmodule,input,output,wire,reg,localparam,parameter,
+                always,posedge,negedge,begin,end,if,else,case,endcase,default,
+                assign,signed},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+}
+
+\lstset{
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{kwcolor}\bfseries,
+  commentstyle=\color{cmtcolor}\itshape,
+  stringstyle=\color{strcolor},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=5pt,
+  breaklines=true,
+  breakatwhitespace=true,
+  tabsize=2,
+  showstringspaces=false,
+  xleftmargin=1.5em,
+  framexleftmargin=1.2em,
+  aboveskip=6pt,
+  belowskip=6pt,
+}
+
+% ---- Title & Author ----
+\title{\textbf{cmini-HLS: Transforming a Minimal C89 Compiler into a High-Level Synthesis Compiler with First-Class Embedded RTL}}
+
+\author{
+  Peter \href{mailto:mcheung63@hotmail.com}{\texttt{<mcheung63@hotmail.com>}}\\
+  \textit{Hong Kong Programming Society}\\
+  \texttt{simple-c-compiler} Project
+}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+High-Level Synthesis (HLS) narrows the productivity gap between untimed software algorithms and cycle-accurate digital hardware, yet pure C-based HLS tools frequently struggle when designers require exact cycle timing, custom bit-level datapaths, specialized handshake protocols, or direct integration of hand-tuned Register-Transfer Level (RTL) circuits. Existing workarounds rely on external black-box IP wrappers and opaque pragma annotations that break lexical locality, weaken type safety across the C/RTL boundary, and complicate co-simulation.
+
+In this paper, we present the design and architectural transformation of \texttt{cmini}---a self-contained 3,777-line Java and ANTLR4 C89 compiler that originally emits raw x86-64 ELF64 executables---into \texttt{cmini-HLS}, a C89 High-Level Synthesis compiler featuring \textbf{first-class embedded RTL} directly inside C89 source code. Analogous to GCC's extended inline assembly (\texttt{asm}), our \texttt{\_\_rtl} construct allows engineers to embed synthesizable Verilog-2001 fragments directly within C89 statements and modules with typed operand bindings and explicit timing contracts (\texttt{combinational}, fixed \texttt{latency(L)}, and variable-latency \texttt{handshake}). We detail the ANTLR4 lexer/parser extensions required to isolate Verilog tokens from C89 grammar rules, the Control and Data Flow Graph (CDFG) representation of heterogeneous RTL nodes, System of Difference Constraints (SDC) scheduling with embedded RTL latency and wait-state synthesis, FSM+D code generation, and a dual-target verification workflow that leverages \texttt{cmini}'s existing native x86-64 backend as a golden behavioral oracle.
+\end{abstract}
+
+% ==========================================================================
+\section{Introduction}
+\label{sec:intro}
+
+The demand for domain-specific hardware accelerators on FPGAs and ASICs has renewed interest in High-Level Synthesis (HLS)~\cite{cong2011hls,nane2016survey}. By compiling behavioral specifications written in C or C++ into Register-Transfer Level (RTL) hardware descriptions (Verilog or VHDL), HLS tools such as Vitis HLS, LegUp~\cite{canis2011legup}, and Bambu~\cite{pilato2013bambu} dramatically reduce design and verification time compared to manual RTL authoring.
+
+Despite these advances, practical hardware engineering rarely fits cleanly into a purely untimed C abstraction. Critical datapaths---such as bit-level cryptographic permutations (e.g., AES S-boxes, SHA-256 bit rotations), custom carry-save arithmetic, vendor DSP macros, or cycle-exact streaming interfaces---are often far more naturally, concisely, and efficiently expressed directly in RTL. In conventional C-based HLS flows, integrating custom RTL forces designers to split the design across separate source files, manually author wrapper interfaces, declare external black-box function prototypes, and maintain fragile tool-specific TCL or pragma bindings. This separation mirrors the state of systems programming before compilers introduced inline assembly~\cite{gccinlineasm}: designers lose lexical locality, static type and bit-width checking across the boundary, and unified single-source maintainability.
+
+In this work, we investigate how a compact, clean-slate C89 compiler can be systematically evolved into an HLS compiler that treats embedded RTL as a first-class language construct. Our starting point is \texttt{cmini}, a lightweight C89~\cite{ansi1989c89} compiler written in Java using ANTLR4~\cite{parr2013antlr4} totaling only 3,777 lines of code. Remarkably, many of \texttt{cmini}'s deliberate simplifications as a teaching compiler---no floating-point arithmetic, no dynamic memory allocation (\texttt{malloc}), no external \texttt{libc}, static data layout, and explicit function types---align directly with the synthesizable subset of C89 required for hardware generation.
+
+We propose \texttt{cmini-HLS}, which replaces \texttt{cmini}'s x86-64 machine-code backend with a complete CDFG-based HLS pipeline emitting synthesizable IEEE 1364-2001 Verilog~\cite{ieee2001verilog}, while introducing first-class embedded RTL blocks (\texttt{\_\_rtl} and \texttt{\_\_rtl\_module}) directly into the C89 language. The primary contributions of this paper are:
+
+\begin{enumerate}
+  \item \textbf{Minimalist C89-to-HLS Architecture}: A concrete architectural blueprint mapping \texttt{cmini}'s existing preprocessor, ANTLR4 grammar, and type/aggregate system onto an SSA/CDFG-based HLS pipeline.
+  \item \textbf{First-Class Embedded RTL Syntax and Semantics}: A GCC-style inline RTL language extension (\texttt{\_\_rtl}) supporting C89 operand binding, static bit-width checking, and three formal timing contracts: \texttt{combinational}, fixed \texttt{latency(L)}, and variable-latency \texttt{handshake}.
+  \item \textbf{Heterogeneous Scheduling and FSM+D Synthesis}: An extension of SDC-based scheduling~\cite{cong2006sdc} and FSM+D generation that seamlessly integrates combinational chaining, multi-cycle pipelined RTL blocks, and handshake-driven wait states alongside synthesized C89 operations.
+  \item \textbf{Dual-Target Co-Simulation Methodology}: A verification flow exploiting \texttt{cmini}'s original x86-64 backend to execute pure-C behavioral fallbacks as golden reference models against the synthesized Verilog output.
+\end{enumerate}
+
+% ==========================================================================
+\section{Baseline Architecture: The \texttt{cmini} C89 Compiler}
+\label{sec:baseline}
+
+To ground our HLS transformation in a concrete implementation, we first summarize the existing \texttt{cmini} compiler architecture. \texttt{cmini} compiles a practical subset of ANSI C89 directly into static Linux x86-64 ELF64 executables with zero external assembler, linker, or C standard library dependencies. Its compilation pipeline consists of four sequential stages:
+
+\begin{enumerate}
+  \item \textbf{Preprocessor (\texttt{Preprocessor.java}, 525 LOC)}: Performs line splicing, comment stripping, object-like and function-like \texttt{\#define}/\texttt{\#undef} macro expansion with recursion guards, recursive \texttt{\#include "..."} resolution (depth $\le 16$), and conditional compilation (\texttt{\#if}, \texttt{\#ifdef}, \texttt{\#ifndef}, \texttt{\#elif}, \texttt{\#else}, \texttt{\#endif}) with a full constant expression evaluator. Line numbers are preserved by emitting blank lines for consumed directives.
+  \item \textbf{Lexer, Typedef Retagger, and Parser (\texttt{C.g4}, 188 LOC; \texttt{Main.java}, 178 LOC)}: An ANTLR4 grammar covering C89 declaration specifiers, declarators, statements, and expressions. To resolve the classic C grammar ambiguity between typedef declarations (\texttt{T *x;}) and multiplications (\texttt{a * b;}) without semantic feedback into the lexer, \texttt{Main.java} runs a two-pass token retagging pre-pass that identifies \texttt{typedef} spans and rewrites uses of typedef names from \texttt{ID} to a synthetic \texttt{TYPEDEF\_ID} token prior to parsing.
+  \item \textbf{Type and Aggregate Model (\texttt{Type.java}, 66 LOC; \texttt{Aggregate.java}, 81 LOC)}: Models scalar types (\texttt{char}, \texttt{short}, \texttt{int}, \texttt{long}, \texttt{enum}, with signed/unsigned flags), pointers, fixed-size arrays, and \texttt{struct}/\texttt{union} aggregates with natural alignment layout. Notably, \texttt{long} is 32-bit, matching \texttt{int}, and floating-point types are explicitly rejected.
+  \item \textbf{Semantic Analysis, Code Generation, and ELF Emission (\texttt{CodeGenerator.java}, 2,320 LOC; \texttt{Assembler.java}, 331 LOC; \texttt{ELFWriter.java}, 88 LOC)}: A two-pass parse-tree walker. Pass~1 collects typedefs, aggregate layouts, enum constants, function prototypes, and global variables with compile-time constant initializers. Pass~2 emits hand-encoded x86-64 machine code using an accumulator/stack discipline (\texttt{eax}/\texttt{rax} for values, \texttt{rdi} for lvalue addresses) and bundles code and data into a single RWX \texttt{PT\_LOAD} ELF64 segment.
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Component-level mapping from \texttt{cmini} (x86-64) to \texttt{cmini-HLS} (Verilog-2001).}
+\label{tab:mapping}
+\scriptsize
+\begin{tabular}{@{}llp{3.1cm}@{}}
+\toprule
+\textbf{Baseline File} & \textbf{LOC} & \textbf{\texttt{cmini-HLS} Role} \\
+\midrule
+\texttt{Preprocessor.java} & 525 & \textbf{Extended}: retain \texttt{\#pragma hls}, define \texttt{\_\_HLS\_\_} \\
+\texttt{C.g4} & 188 & \textbf{Extended}: add \texttt{\_\_rtl} / \texttt{\_\_rtl\_module} \& lexer mode \\
+\texttt{Main.java} & 178 & \textbf{Extended}: \texttt{--hls} target flag, RTL emitter driver \\
+\texttt{Type.java} & 66 & \textbf{Extended}: bit-width queries, optional \texttt{ap\_int<W>} \\
+\texttt{Aggregate.java} & 81 & \textbf{Reused}: struct bit-packing \& offset layout \\
+\texttt{CodeGenerator.java} & 2,320 & \textbf{Refactored}: Pass~1 reused; Pass~2 emits SSA/CDFG \\
+\texttt{Assembler.java} & 331 & \textbf{Replaced}: \texttt{Scheduler}, \texttt{Binder}, \texttt{FsmBuilder} \\
+\texttt{ELFWriter.java} & 88 & \textbf{Replaced}: \texttt{VerilogEmitter} (IEEE 1364-2001) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:mapping} summarizes how each component of \texttt{cmini} maps onto \texttt{cmini-HLS}. Crucially, because \texttt{cmini} already excludes dynamic heap allocation, external library calls, and floating-point arithmetic, nearly the entire frontend and semantic pass can be preserved intact, while Pass~2 and the x86-64 backend are cleanly decoupled behind a target-independent backend interface.
+
+% ==========================================================================
+\section{Language Design: First-Class Embedded RTL in C89}
+\label{sec:lang}
+
+The central language contribution of \texttt{cmini-HLS} is the ability to embed synthesizable RTL directly inside C89 functions and translation units. Our design is guided by four principles: (1)~\emph{syntactic familiarity} for C systems programmers, inspired by GCC extended inline assembly~\cite{gccinlineasm}; (2)~\emph{static type and bit-width safety} across the C/RTL boundary; (3)~\emph{explicit timing contracts} so the HLS scheduler can reason soundly about embedded circuits without performing full RTL formal timing analysis; and (4)~\emph{lexical isolation} so Verilog syntax never conflicts with C89 parsing.
+
+\subsection{Grammar Extensions to \texttt{C.g4}}
+\label{subsec:grammar}
+
+We introduce two new syntactic forms into \texttt{C.g4}: statement-level inline RTL (\texttt{rtlStmt}) and file-scope reusable RTL modules (\texttt{rtlModuleDef}). In EBNF notation, the extensions are:
+
+\begin{lstlisting}[language=CHLS,numbers=none]
+stmt         : ... | rtlStmt ;
+item         : ... | rtlModuleDef ;
+
+rtlStmt      : '__rtl' rtlTiming? 'reentrant'?
+               RTL_BODY
+               ':' rtlOperandList?   // outputs
+               ':' rtlOperandList?   // inputs
+               (':' rtlAttrList)?    // optional attrs
+               ';' ;
+
+rtlTiming    : 'combinational'
+             | 'latency' '(' INT_CONST ')'
+             | 'handshake' ;
+
+rtlOperandList : rtlOperand (',' rtlOperand)* ;
+rtlOperand   : STRING '(' expression ')' ;
+
+rtlModuleDef : '__rtl_module' ID
+               '(' rtlPortList? ')'
+               RTL_BODY ;
+\end{lstlisting}
+
+Each \texttt{rtlOperand} binds a Verilog signal name (or positional/named constraint string) to a C89 expression:
+\begin{itemize}
+  \item \textbf{Output operands} use the constraint prefix \texttt{"=r(port)"} (or shorthand \texttt{"=port"}), requiring the bound C89 expression to be a modifiable lvalue (scalar variable, array element, or struct member).
+  \item \textbf{Input operands} use \texttt{"r(port)"} (or shorthand \texttt{"port"}), accepting any C89 rvalue expression whose type has a statically known bit width.
+\end{itemize}
+
+\subsection{Lexical Isolation via ANTLR4 Lexer Modes}
+\label{subsec:lexer}
+
+Embedding Verilog inside C89 introduces immediate lexical conflicts: Verilog uses non-blocking assignments (\texttt{<=}, which collides with C's relational operator), sized literals (\texttt{8'hFF}, \texttt{32'd0}, which collide with C's \texttt{CHAR\_CONST}), event controls (\texttt{@(posedge clk)}), and keywords (\texttt{reg}, \texttt{wire}, \texttt{begin}, \texttt{end}).
+
+Rather than merging the full Verilog grammar into \texttt{C.g4}, \texttt{cmini-HLS} uses a dedicated \textbf{balanced-brace raw capture} lexer rule triggered after \texttt{\_\_rtl} / \texttt{\_\_rtl\_module} headers. In ANTLR4, a lexer mode (or semantic action tracking brace nesting depth) consumes everything from the opening \texttt{\{} to the matching closing \texttt{\}} as a single \texttt{RTL\_BODY} token, skipping Verilog comments (\texttt{//}, \texttt{/* */}) and string literals while tracking brace depth. This keeps \texttt{C.g4} completely LL(*) unambiguous, preserves exact line numbers for diagnostics, and allows arbitrary synthesizable Verilog-2001/SystemVerilog idioms inside the block.
+
+\subsection{C89-to-RTL Bit-Width Type Mapping}
+\label{subsec:typemap}
+
+Every C89 operand crossing into or out of an \texttt{\_\_rtl} block is automatically mapped to a sized Verilog wire/reg vector derived from \texttt{Type.java}:
+\begin{equation}
+  W(\tau) = 8 \times \mathrm{sizeof}(\tau) \quad \text{for scalar } \tau,
+\end{equation}
+yielding \texttt{[7:0]} for \texttt{char}, \texttt{[15:0]} for \texttt{short}, and \texttt{[31:0]} for \texttt{int}/\texttt{long}/\texttt{enum}, with Verilog's \texttt{signed} qualifier emitted iff \texttt{!tau.uns}. Optional \texttt{\#pragma hls width(var, N)} annotations allow sub-word bit-accurate widths (e.g., 12-bit ADC samples or 24-bit fixed-point accumulators) without breaking compatibility with standard C89 compilers.
+
+\subsection{Timing Contracts and Programming Examples}
+\label{subsec:examples}
+
+An \texttt{\_\_rtl} block must declare one of three timing contracts, which governs both the implicit ports injected by the compiler and the scheduling constraints imposed on the enclosing basic block.
+
+\subsubsection{Combinational (\texttt{combinational}, $\delta = 0$)}
+Pure combinational logic with no clock or reset ports. Outputs are continuous assignments (\texttt{assign}) or combinational \texttt{always @(*)} blocks derived strictly from inputs. Listing~\ref{lst:comb} demonstrates a single-cycle 8-bit bit-reversal and XOR-mask step embedded inside a C89 loop.
+
+\begin{lstlisting}[language=CHLS,caption={Combinational embedded RTL inside a C89 function.},label={lst:comb}]
+unsigned char bitrev_xor(unsigned char x,
+                         unsigned char mask) {
+    unsigned char y;
+    __rtl combinational {
+        wire [7:0] rev = {x[0], x[1], x[2], x[3],
+                          x[4], x[5], x[6], x[7]};
+        assign y = rev ^ mask;
+    } : "=y"(y) : "x"(x), "mask"(mask);
+    return y;
+}
+\end{lstlisting}
+
+\subsubsection{Fixed-Latency Sequential (\texttt{latency(L)}, $\delta = L \ge 1$)}
+Pipelined or multi-cycle synchronous hardware that consumes inputs on cycle $t$ (when the implicit \texttt{en} strobe is asserted) and guarantees valid outputs on cycle $t + L$. The compiler automatically injects \texttt{clk}, \texttt{rst\_n}, and \texttt{en} into the generated wrapper module. Listing~\ref{lst:fixed} illustrates a 2-cycle pipelined multiply-accumulate (MAC) unit targeting FPGA DSP slices.
+
+\begin{lstlisting}[language=CHLS,float=t,caption={Fixed-latency (2-cycle) pipelined MAC in C89.},label={lst:fixed}]
+int dot_product(int *a, int *b, int n) {
+    int acc = 0;
+    int i;
+    for (i = 0; i < n; i++) {
+        __rtl latency(2) {
+            reg signed [31:0] prod_r;
+            always @(posedge clk) begin
+                if (!rst_n) begin
+                    prod_r <= 32'sd0;
+                    out_acc <= 32'sd0;
+                end else if (en) begin
+                    prod_r <= $signed(in_a) * $signed(in_b);
+                    out_acc <= $signed(in_acc) + prod_r;
+                end
+            end
+        } : "=out_acc"(acc)
+          : "in_a"(a[i]), "in_b"(b[i]), "in_acc"(acc);
+    }
+    return acc;
+}
+\end{lstlisting}
+
+\subsubsection{Variable-Latency Handshake (\texttt{handshake}, $\delta \in [1, \infty)$)}
+Hardware whose completion time is data-dependent (e.g., restoring integer division, iterative CORDIC, or external FIFO/bus transactions). The compiler injects \texttt{clk}, \texttt{rst\_n}, \texttt{rtl\_start} (1-cycle launch pulse from the HLS FSM), and \texttt{rtl\_done} (completion signal back to the FSM). The enclosing HLS FSM stalls in a dedicated wait state until \texttt{rtl\_done} is sampled high.
+
+\begin{lstlisting}[language=CHLS,caption={Variable-latency handshake RTL for iterative division.},label={lst:handshake}]
+unsigned int hw_udiv(unsigned int num,
+                     unsigned int den) {
+    unsigned int quot;
+    __rtl handshake {
+        reg [5:0]  cnt;
+        reg [31:0] rem, q_reg;
+        reg        busy;
+        always @(posedge clk) begin
+            if (!rst_n) begin
+                busy <= 1'b0; rtl_done <= 1'b0;
+            end else if (rtl_start && !busy) begin
+                busy <= 1'b1; cnt <= 6'd32;
+                rem <= 32'd0; q_reg <= num;
+                rtl_done <= 1'b0;
+            end else if (busy) begin
+                // 1-bit restoring division step
+                {rem, q_reg} <= ({rem[30:0], q_reg[31]} >= den)
+                  ? {({rem[30:0], q_reg[31]} - den), q_reg[30:0], 1'b1}
+                  : {rem[30:0], q_reg[31], q_reg[30:0], 1'b0};
+                if (cnt == 6'd1) begin
+                    busy <= 1'b0; rtl_done <= 1'b1;
+                end
+                cnt <= cnt - 6'd1;
+            end else begin
+                rtl_done <= 1'b0;
+            end
+        end
+        assign quot = q_reg;
+    } : "=quot"(quot) : "num"(num), "den"(den);
+    return quot;
+}
+\end{lstlisting}
+
+% ==========================================================================
+\section{HLS Compiler Architecture and Transformation Pipeline}
+\label{sec:arch}
+
+Figure~\ref{fig:pipeline} depicts the complete \texttt{cmini-HLS} compilation pipeline, highlighting how the existing \texttt{cmini} frontend feeds both the original x86-64 software backend and the new HLS hardware backend.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.65cm and 0.50cm,
+  box/.style={rectangle, draw=black!75, rounded corners=2pt, minimum height=0.85cm,
+              minimum width=2.15cm, align=center, font=\scriptsize, fill=blue!6},
+  extbox/.style={box, fill=orange!12, draw=orange!70!black},
+  newbox/.style={box, fill=teal!10, draw=teal!70!black},
+  swbox/.style={box, fill=gray!12, draw=gray!70!black, dashed},
+  arr/.style={-{Stealth[length=2mm]}, thick, draw=black!75}
+]
+  % Row 1: shared/extended frontend + early HLS
+  \node[extbox] (pre) {\textbf{Preprocessor}\\(\texttt{\#pragma hls})};
+  \node[extbox, right=of pre] (parse) {\textbf{ANTLR4 Parser}\\(\texttt{C.g4} + \texttt{\_\_rtl})};
+  \node[extbox, right=of parse] (sem) {\textbf{Semantic Pass}\\(Types, Widths)};
+  \node[newbox, right=of sem] (cdfg) {\textbf{SSA / CDFG}\\(\texttt{RtlOpNode})};
+  \node[newbox, right=of cdfg] (sched) {\textbf{SDC Scheduler}\\(Comb/Lat/HS)};
+
+  % Row 2: HLS backend (right to left)
+  \node[newbox, below=0.85cm of sched] (bind) {\textbf{Alloc \& Binding}\\(FU, Reg, BRAM)};
+  \node[newbox, below=0.85cm of cdfg] (fsmd) {\textbf{FSM+D Builder}\\(Wait States)};
+  \node[newbox, below=0.85cm of sem] (emit) {\textbf{Verilog Emitter}\\(IEEE 1364-2001)};
+  \node[newbox, below=0.85cm of parse] (cosim) {\textbf{Co-Simulation}\\(Diff Testbench)};
+  \node[swbox, below=0.85cm of pre] (x86) {\textbf{x86-64 Backend}\\(Golden Oracle)};
+
+  \draw[arr] (pre) -- (parse);
+  \draw[arr] (parse) -- (sem);
+  \draw[arr] (sem) -- (cdfg);
+  \draw[arr] (cdfg) -- (sched);
+  \draw[arr] (sched) -- (bind);
+  \draw[arr] (bind) -- (fsmd);
+  \draw[arr] (fsmd) -- (emit);
+  \draw[arr] (emit) -- (cosim);
+  \draw[arr, dashed] (sem.south) -- ++(0,-0.32cm) -| node[above,pos=0.25,font=\tiny]{SW mode (pure-C fallback)} (x86.north);
+  \draw[arr, dashed] (x86) -- (cosim);
+
+  % Legend
+  \node[font=\scriptsize, anchor=center] at ($(emit.south)+(0,-0.55cm)$)
+    {\textcolor{orange!70!black}{$\blacksquare$} Extended \texttt{cmini} stage \qquad
+     \textcolor{teal!70!black}{$\blacksquare$} New HLS stage \qquad
+     \textcolor{gray!70!black}{$\blacksquare$} Reused x86-64 oracle};
+\end{tikzpicture}
+\caption{End-to-end architecture of \texttt{cmini-HLS}, showing extended \texttt{cmini} frontend stages, the new SSA/CDFG-to-Verilog HLS backend, and the dual-target co-simulation loop.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Preprocessor and Frontend Extensions}
+In \texttt{Preprocessor.java}, directives other than \texttt{\#define}, \texttt{\#undef}, \texttt{\#include}, and conditionals are currently discarded. We extend the preprocessor in two minimal ways:
+\begin{enumerate}
+  \item Automatically predefine the macro \texttt{\_\_HLS\_\_} (value \texttt{1}) when invoked with \texttt{--hls}, allowing users to guard \texttt{\_\_rtl} blocks with portable pure-C fallbacks for native x86-64 compilation.
+  \item Forward \texttt{\#pragma hls ...} directives (e.g., \texttt{unroll}, \texttt{inline}, \texttt{array\_partition}, \texttt{width}) as structured metadata attached to the subsequent line number rather than stripping them.
+\end{enumerate}
+
+\subsection{SSA/CDFG Intermediate Representation}
+Whereas \texttt{cmini}'s original \texttt{CodeGenerator} emits x86-64 bytes directly while walking the ANTLR parse tree, HLS requires global visibility over data dependencies, control paths, and lifetimes. We replace Pass~2 (in \texttt{--hls} mode) with a lowerer that translates each C89 function into a Control and Data Flow Graph (CDFG) in Static Single Assignment (SSA) form~\cite{cytron1991ssa}:
+\begin{itemize}
+  \item \textbf{Control Flow Graph (CFG)}: Basic blocks connected by conditional branches (\texttt{if}, \texttt{while}, \texttt{for}, \texttt{switch}) and unconditional jumps (\texttt{break}, \texttt{continue}, \texttt{goto}).
+  \item \textbf{Data Flow Graph (DFG)}: Typed SSA operations (\texttt{Add}, \texttt{Sub}, \texttt{Mul}, \texttt{Shift}, \texttt{Bitwise}, \texttt{Cmp}, \texttt{Mux}/\texttt{Phi}, \texttt{Load}, \texttt{Store}, \texttt{Call}).
+  \item \textbf{\texttt{RtlOpNode}}: A first-class DFG node representing an \texttt{\_\_rtl} statement. It carries (i)~its timing contract $\kappa \in \{\mathrm{COMB}, \mathrm{LAT}(L), \mathrm{HS}\}$, (ii)~a list of typed SSA input operands $\{(p_i, v_i, W_i)\}$, (iii)~a list of typed SSA output definitions $\{(q_j, d_j, W_j)\}$, (iv)~a purity/reentrancy flag, and (v)~the raw \texttt{RTL\_BODY} text with source line mapping.
+\end{itemize}
+
+Standard compiler optimizations---constant folding, dead-code elimination, copy propagation, and loop unrolling (directed by \texttt{\#pragma hls unroll})---operate transparently around \texttt{RtlOpNode}s by treating each \texttt{RtlOpNode} as an opaque barrier with exact def-use edges.
+
+\subsection{Memory Architecture for C89 Aggregates and Pointers}
+Mapping C89's flat byte-addressed memory model onto hardware memories is a classic HLS challenge~\cite{coussy2008hls}. We exploit \texttt{cmini}'s existing \texttt{Type} and \texttt{Aggregate} metadata to synthesize three memory tiers:
+\begin{enumerate}
+  \item \textbf{Scalars} (\texttt{char}, \texttt{short}, \texttt{int}, \texttt{long}, \texttt{enum}): Promoted directly to SSA values and bound to flip-flop registers or combinational wires.
+  \item \textbf{Arrays} (\texttt{Type.Kind.ARRAY}): Lowered to dedicated on-chip synchronous SRAMs (synthesizable as FPGA Block RAM via standard Verilog inferred-RAM templates) or register files when partitioned. Global and \texttt{static} local array initializers---already evaluated at compile time by \texttt{cmini}'s constant expression evaluator---are emitted as Verilog \texttt{initial} / \texttt{\$readmemh} ROM/RAM initialization tables.
+  \item \textbf{Structs and Unions} (\texttt{Aggregate.java}): Non-aliased local structs are scalarized into individual fields or bit-packed into a single wide register using \texttt{Aggregate.Member.offset}. Pointers (\texttt{Type.Kind.POINTER}) undergo intraprocedural points-to analysis; each pointer must resolve statically to a known array/struct base (or an explicit top-level memory bus port). Unresolvable dynamic pointer aliasing is rejected at compile time with a clear diagnostic.
+\end{enumerate}
+
+% ==========================================================================
+\section{Scheduling, Binding, and Embedded RTL Integration}
+\label{sec:sched}
+
+The heart of \texttt{cmini-HLS} is scheduling and synthesizing a unified FSM+D that coordinates standard C89 arithmetic/memory operations with heterogeneous \texttt{RtlOpNode}s.
+
+\subsection{SDC Scheduling with Embedded RTL Contracts}
+\label{subsec:sdc}
+
+Within each basic block $B$, let $V_B$ be the set of DFG operations and $E_B \subseteq V_B \times V_B$ be the set of data and memory dependence edges. Following the System of Difference Constraints (SDC) formulation~\cite{cong2006sdc}, we assign each operation $i \in V_B$ an integer control step (cycle) $s_i \in \mathbb{Z}_{\ge 0}$ subject to linear difference constraints:
+
+\begin{align}
+  s_j - s_i &\ge \delta(i) && \forall (i, j) \in E_B \label{eq:dep} \\
+  s_i &\ge 0 && \forall i \in V_B \label{eq:nonneg}
+\end{align}
+
+where the latency function $\delta(i)$ is defined uniformly across native C89 operations and embedded RTL nodes:
+\begin{equation}
+  \delta(i) =
+  \begin{cases}
+    0 & \text{if } i \text{ is combinational C op or } \mathrm{COMB}\text{-RTL}, \\
+    L & \text{if } i \text{ is } \mathrm{LAT}(L)\text{-RTL or } L\text{-cycle FU}, \\
+    1 & \text{if } i \text{ is } \mathrm{HS}\text{-RTL (launch cycle)}.
+  \end{cases}
+\end{equation}
+
+\paragraph{Combinational Chaining.}
+For combinational operations ($\delta = 0$), we enforce a clock-period timing budget $T_{\mathrm{clk}}$. Along any combinational path $P = (v_1, \dots, v_k)$ scheduled in the same cycle ($s_{v_1} = \dots = s_{v_k}$):
+\begin{equation}
+  \sum_{v \in P} d_{\mathrm{comb}}(v) \le T_{\mathrm{clk}},
+\end{equation}
+where $d_{\mathrm{comb}}$ is obtained from a target technology delay table for native C89 operators (e.g., 32-bit adder, comparator, shifter) and from an optional \texttt{delay(ns)} attribute on \texttt{\_\_rtl combinational} blocks. If no delay attribute is specified, \texttt{cmini-HLS} conservatively assigns $d_{\mathrm{comb}} = 0.5\,T_{\mathrm{clk}}$ (preventing excessive chaining across unknown user combinational logic) or registers the boundary when timing slack is exhausted.
+
+\paragraph{Fixed-Latency RTL.}
+A \texttt{\_\_rtl latency(L)} node scheduled at cycle $s_i$ asserts its \texttt{en} strobe in state $S_{s_i}$ and guarantees its outputs are latched and valid at state $S_{s_i + L}$. All dependent operations $j$ satisfy $s_j \ge s_i + L$ via Eq.~\eqref{eq:dep}.
+
+\paragraph{Variable-Latency Handshake Decomposition.}
+Because an \texttt{\_\_rtl handshake} node has statically unbounded latency $\delta \in [1, \infty)$, it cannot be scheduled at a fixed cycle offset inside a single basic block. Before running SDC, \texttt{cmini-HLS} performs a \textbf{handshake block-splitting pass}: any basic block $B$ containing an $\mathrm{HS}$-RTL node $h$ is split into $B_{\mathrm{pre}}$ (computing all inputs to $h$ and launching \texttt{rtl\_start}), a dedicated wait state $S_{\mathrm{WAIT}}(h)$ that loops on \texttt{!rtl\_done}, and $B_{\mathrm{post}}$ (consuming $h$'s outputs once \texttt{rtl\_done == 1'b1}). Figure~\ref{fig:fsm} illustrates this FSM synthesis pattern.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.85cm,
+  state/.style={circle, draw=black!80, thick, minimum size=1.05cm,
+                align=center, font=\scriptsize, fill=blue!5},
+  wait/.style={state, fill=orange!15, draw=orange!75!black},
+  arr/.style={-{Stealth[length=2mm]}, thick}
+]
+  \node[state] (idle) {\texttt{S\_IDLE}};
+  \node[state, right=of idle] (pre) {\texttt{S\_PRE}\\($B_{\mathrm{pre}}$)};
+  \node[wait, right=of pre] (wait) {\texttt{S\_WAIT}\\(\texttt{HS})};
+  \node[state, below=0.85cm of wait] (post) {\texttt{S\_POST}\\($B_{\mathrm{post}}$)};
+  \node[state, left=of post] (done) {\texttt{S\_DONE}};
+
+  \draw[arr] (idle) -- node[above,font=\tiny]{\texttt{ap\_start}} (pre);
+  \draw[arr] (pre) -- node[above,font=\tiny]{\texttt{rtl\_start=1}} (wait);
+  \draw[arr] (wait) edge[loop above] node[font=\tiny]{\texttt{!rtl\_done}} (wait);
+  \draw[arr] (wait) -- node[right,font=\tiny]{\texttt{rtl\_done}} (post);
+  \draw[arr] (post) -- (done);
+  \draw[arr] (done) -| node[left,pos=0.75,font=\tiny]{\texttt{ap\_done=1}} (idle);
+\end{tikzpicture}
+\caption{Synthesized FSM topology for a basic block split around a variable-latency \texttt{\_\_rtl handshake} node.}
+\label{fig:fsm}
+\end{figure}
+
+\subsection{Resource Allocation and Register Binding}
+\label{subsec:binding}
+
+After scheduling, \texttt{cmini-HLS} performs:
+\begin{itemize}
+  \item \textbf{Functional Unit Binding}: Standard C89 operations (multipliers, adders, memory ports) are shared across non-overlapping control steps using compatibility graph coloring. Each \texttt{\_\_rtl} instance is allocated as a dedicated submodule by default (preserving internal stateful registers across loop iterations, as in Listing~\ref{lst:fixed}), or may be shared across mutually exclusive control steps if explicitly annotated \texttt{reentrant}.
+  \item \textbf{Register Binding}: Liveness analysis computes the lifetime interval $[s_{\mathrm{def}}(v), s_{\mathrm{last\_use}}(v)]$ for every SSA value $v$ crossing a clock boundary; values are packed into typed hardware registers using the left-edge algorithm~\cite{kurdahi1987real}.
+\end{itemize}
+
+\subsection{FSM+D Generation and Verilog-2001 Emission}
+\label{subsec:verilog}
+
+The \texttt{VerilogEmitter} emits one top-level synthesizable Verilog-2001 module per C89 function (using a standard \texttt{ap\_start}/\texttt{ap\_done}/\texttt{ap\_idle}/\texttt{ap\_return} block-level handshake interface), plus one encapsulated wrapper submodule per \texttt{\_\_rtl} block. Encapsulating each \texttt{\_\_rtl} block inside its own submodule guarantees complete namespace hygiene: internal \texttt{reg}/\texttt{wire} declarations authored by the user can never shadow or collide with compiler-generated FSM or datapath signals.
+
+Listing~\ref{lst:verilog_out} shows the Verilog-2001 emitted for the combinational \texttt{bitrev\_xor} function from Listing~\ref{lst:comb}.
+
+\begin{lstlisting}[language=VerilogMini,caption={Synthesized Verilog-2001 output for \texttt{bitrev\_xor} (Listing~\ref{lst:comb}) showing submodule encapsulation and width-matched port binding.},label={lst:verilog_out}]
+// Encapsulated embedded RTL wrapper
+module rtl_blk_bitrev_xor_0 (
+    input  wire [7:0] x,
+    input  wire [7:0] mask,
+    output wire [7:0] y
+);
+    // --- user __rtl body (line 4) ---
+    wire [7:0] rev = {x[0], x[1], x[2], x[3],
+                      x[4], x[5], x[6], x[7]};
+    assign y = rev ^ mask;
+endmodule
+
+// Synthesized C89 function module
+module bitrev_xor (
+    input  wire       clk,
+    input  wire       rst_n,
+    input  wire       ap_start,
+    output reg        ap_done,
+    output wire       ap_idle,
+    input  wire [7:0] x,
+    input  wire [7:0] mask,
+    output reg  [7:0] ap_return
+);
+    localparam S_IDLE = 1'b0, S_EXEC = 1'b1;
+    reg state;
+    wire [7:0] rtl0_y;
+
+    rtl_blk_bitrev_xor_0 u_rtl0 (
+        .x    (x),
+        .mask (mask),
+        .y    (rtl0_y)
+    );
+
+    assign ap_idle = (state == S_IDLE);
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            state <= S_IDLE; ap_done <= 1'b0;
+            ap_return <= 8'd0;
+        end else case (state)
+            S_IDLE: begin
+                ap_done <= 1'b0;
+                if (ap_start) state <= S_EXEC;
+            end
+            S_EXEC: begin
+                ap_return <= rtl0_y;
+                ap_done   <= 1'b1;
+                state     <= S_IDLE;
+            end
+        endcase
+    end
+endmodule
+\end{lstlisting}
+
+% ==========================================================================
+\section{Verification, Safety, and Limitations}
+\label{sec:verify}
+
+\subsection{Static C/RTL Boundary Checking}
+Because \texttt{\_\_rtl} operand lists are parsed by \texttt{C.g4} and type-checked during \texttt{cmini}'s semantic pass, \texttt{cmini-HLS} catches common integration bugs prior to RTL simulation:
+\begin{itemize}
+  \item \textbf{Lvalue and Direction Checks}: Rejects non-lvalue expressions bound to output constraints (\texttt{"=..."}), preventing illegal assignments to constants or rvalues.
+  \item \textbf{Bit-Width and Signedness Diagnostics}: Emits explicit warnings when C integer promotions or signed/unsigned mismatches occur at an \texttt{\_\_rtl} port boundary.
+  \item \textbf{Syntactic Lint Pass}: Optionally invokes Verilator (\texttt{--lint-only}) on each generated \texttt{rtl\_blk\_*} submodule immediately after emission, mapping Verilog diagnostics back to the original C89 line numbers via emitted \texttt{// line N} markers.
+\end{itemize}
+
+\subsection{Dual-Target Co-Simulation Workflow}
+A distinctive advantage of evolving \texttt{cmini} rather than building an HLS tool from scratch is the preservation of the original x86-64 backend. By guarding embedded RTL blocks with \texttt{\#ifdef \_\_HLS\_\_} and providing a pure-C89 behavioral fallback in the \texttt{\#else} branch, a single C89 source file serves as both the synthesizable hardware specification and the executable software reference:
+\begin{enumerate}
+  \item \textbf{Software Oracle}: Compile with \texttt{cmini prog.c ref\_bin} (without \texttt{--hls}) to produce a native x86-64 executable that prints golden input/output test vectors.
+  \item \textbf{Hardware RTL}: Compile with \texttt{cmini --hls prog.c top.v} to emit synthesizable Verilog plus an auto-generated Verilog testbench driven by the golden vectors.
+  \item \textbf{Equivalence Check}: Simulate \texttt{top.v} under Verilator or Icarus Verilog and diff cycle-accurate outputs against the x86-64 oracle.
+\end{enumerate}
+
+Furthermore, \texttt{cmini}'s built-in \texttt{printf} statements (which do not rely on \texttt{libc}) can be lowered directly to Verilog \texttt{\$display} calls wrapped in \texttt{// synthesis translate\_off ... translate\_on} directives, enabling seamless simulation debugging without manual testbench instrumentation.
+
+\subsection{Synthesizable C89 Subset and Limitations}
+Like all C-based HLS compilers, \texttt{cmini-HLS} restricts certain C89 features that lack static hardware bounds:
+\begin{itemize}
+  \item \textbf{Recursion}: Recursive function calls (supported in \texttt{cmini}'s x86-64 backend) are rejected in \texttt{--hls} mode because hardware lacks an unbounded call stack.
+  \item \textbf{Dynamic Pointers}: Pointer-to-pointer indirection and unresolvable runtime pointer aliasing across distinct arrays are rejected during static points-to analysis.
+  \item \textbf{User RTL Timing Responsibility}: While \texttt{cmini-HLS} enforces declared \texttt{latency(L)} and \texttt{handshake} contracts at the FSM boundary, internal combinational critical paths and reset hygiene inside user-written \texttt{RTL\_BODY} blocks remain the designer's responsibility, verified during downstream logic synthesis and static timing analysis.
+\end{itemize}
+
+% ==========================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{C/C++ High-Level Synthesis.}
+Commercial tools such as AMD Vitis HLS (formerly Vivado HLS)~\cite{cong2011hls} and Siemens Catapult C, as well as open-source academic frameworks such as LegUp~\cite{canis2011legup} and Bambu~\cite{pilato2013bambu}, compile C/C++ via LLVM or GCC IR into Verilog/VHDL. While mature and heavily optimized, these toolchains span hundreds of thousands of lines of code and treat custom RTL strictly as external black-box IP modules linked outside the C source file. \texttt{cmini-HLS} targets a complementary niche: a compact, hackable, self-contained compiler where RTL is lexically embedded inline within C89 statements with direct operand binding.
+
+\paragraph{Hardware IRs and Construction Languages.}
+Recent compiler infrastructures such as CIRCT/MLIR~\cite{eldridge2021circt} and Calyx~\cite{nigam2021calyx} decouple structural hardware representation from control scheduling, while Hardware Construction Languages (HCLs) like Chisel~\cite{bachrach2012chisel}, Bluespec~\cite{nikhil2004bluespec}, Spatial~\cite{koeplinger2018spatial}, and Dahlia~\cite{nigam2020dahlia} raise RTL productivity via Scala, Haskell-like guarded atomic actions, or affine type systems. Unlike HCLs that require adopting a new host language, \texttt{cmini-HLS} preserves standard C89 while allowing cycle-accurate Verilog escape hatches wherever needed.
+
+% ==========================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+We have presented the design of \texttt{cmini-HLS}, demonstrating how a 3,777-line C89-to-x86-64 compiler (\texttt{cmini}) can be transformed into a High-Level Synthesis compiler supporting first-class embedded RTL. By leveraging ANTLR4 lexical isolation, typed GCC-\texttt{asm}-style operand bindings, three formal timing contracts (\texttt{combinational}, \texttt{latency(L)}, and \texttt{handshake}), and an SDC-based heterogeneous scheduler with handshake block splitting, \texttt{cmini-HLS} unifies behavioral C89 programming and cycle-accurate RTL authoring in a single source file while retaining \texttt{cmini}'s x86-64 backend as a built-in golden co-simulation oracle.
+
+In future work, we plan to implement and evaluate the complete \texttt{cmini-HLS} backend on representative FPGA benchmark kernels (FIR filtering, AES MixColumns/S-box, SHA-256, and matrix multiplication), extend the scheduler with modulo loop pipelining (minimizing Initiation Interval $\mathrm{II}$ across loops containing fixed-latency \texttt{\_\_rtl} blocks), add AXI4-Lite and AXI4-Stream top-level interface synthesis, and integrate lightweight Verilog port-direction parsing to further strengthen static checking of embedded RTL bodies.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

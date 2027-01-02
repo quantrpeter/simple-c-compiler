@@ -1,13 +1,14 @@
-# cmini — a tiny C89 compiler (Java + Maven + ANTLR → raw x86-64 → static ELF64)
+# cmini — a tiny C89 & HLS compiler (Java + Maven + ANTLR → x86-64 ELF64 / Verilog-2001)
 
-`cmini` compiles a practical subset of **C89 (ANSI C)** directly to x86-64
-machine code and wraps it in a static **ELF64** Linux executable. There is no
-external assembler, linker, or libc involved — the Java program hand-encodes
-every instruction byte and writes the ELF file itself.
+`cmini` compiles a practical subset of **C89 (ANSI C)** either:
+
+1. Directly to **x86-64 machine code** wrapped in a static **ELF64** Linux executable (no external assembler, linker, or libc), or
+2. In **`--hls` mode**, to synthesizable **IEEE 1364-2001 Verilog** with **first-class embedded `__rtl` blocks** inside C89 source code, targeting the open-source **iCESugar-Pro (Lattice ECP5-25F)** toolchain (`yosys` + `nextpnr-ecp5` + `ecppack` + `icesprog`).
 
 ```
-foo.c ──► Preprocessor ──► ANTLR lexer/parser (C.g4) ──► CodeGenerator ──► ELFWriter ──► foo (ELF64)
-          #define/#if        parse tree                   x86-64 bytes      + data seg     (runs on Linux)
+                  ┌─► CodeGenerator ──► ELFWriter ──► foo (x86-64 ELF64)
+foo.c ─► Preproc ─┼─► ANTLR (C.g4)
+                  └─► HlsGenerator (--hls) ──► foo.v (+ .lpf) ──► yosys ──► nextpnr-ecp5 ──► ecppack ──► foo.bit
 ```
 
 ## Build
@@ -49,6 +50,54 @@ java -cp "target/classes:$(cat /tmp/cp.txt)" com.cmini.Main test.c hello
 ./hello
 ```
 
+## High-Level Synthesis (HLS) & Embedded `__rtl` (iCESugar-Pro)
+
+In `--hls` mode, `cmini` defines `__HLS__` and lets you embed synthesizable Verilog-2001 directly inside C89 functions using `__rtl`:
+
+```c
+unsigned char bitrev_xor(unsigned char x, unsigned char mask) {
+    unsigned char y = 0;
+#ifdef __HLS__
+    __rtl combinational {
+        wire [7:0] rev = {x[0], x[1], x[2], x[3],
+                          x[4], x[5], x[6], x[7]};
+        assign y = rev ^ mask;
+    } : "=y"(y) : "x"(x), "mask"(mask);
+#else
+    /* pure C89 fallback for software testing */
+#endif
+    return y;
+}
+```
+
+Supported timing contracts: `combinational`, `latency(N)`, and `handshake`.
+
+### Run the small iCESugar-Pro example
+
+```bash
+# 1. Build the compiler fat jar once
+mvn -q package
+
+# 2. Synthesize C89 + embedded __rtl -> Verilog + iCESugar-Pro .lpf constraints
+cd examples/icesugar_bitrev
+java -jar ../../target/cmini.jar --hls --icesugar --top bitrev_xor bitrev_demo.c bitrev_demo.v
+
+# 3. Simulate with Icarus Verilog (verifies all test vectors)
+make sim
+
+# 4. Synthesize & build the ECP5-25F bitstream (requires yosys, nextpnr-ecp5, ecppack)
+make bit
+
+# 5. Flash to an iCESugar-Pro board (requires icesprog)
+make flash
+```
+
+You can also lint the generated Verilog with `verilator --lint-only bitrev_demo.v` or inspect ECP5 resource utilization with:
+
+```bash
+yosys -p "read_verilog bitrev_demo.v; synth_ecp5 -top icesugar_pro_top; stat"
+```
+
 ## Test suite
 
 ```bash
@@ -73,10 +122,13 @@ src/main/java/com/cmini/
                          #include "...", comments, line splicing, macro expansion
     Type.java            type model (kind, size, signedness, pointee/element links)
     Aggregate.java       struct/union member layout with natural alignment
-    CodeGenerator.java   two-pass semantic + code generation (~2200 lines)
+    CodeGenerator.java   two-pass semantic + x86-64 code generation (~2200 lines)
+    HlsGenerator.java    HLS backend: C89 + embedded __rtl → Verilog-2001 + iCESugar-Pro .lpf
     Assembler.java       growable byte buffer: ~80 hand-encoded instruction
                          helpers, labels, patchable immediates
     ELFWriter.java       minimal ELF64 writer (one RWX PT_LOAD: code + data)
+examples/icesugar_bitrev/  small C89 + embedded __rtl HLS example & Makefile
+paper/                   LaTeX research paper (main.tex, references.bib, Makefile)
 test.c, test2.c         small regression programs
 test/c89/               C89 conformance test suite + runner
 ```
